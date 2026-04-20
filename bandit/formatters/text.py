@@ -115,6 +115,31 @@ def _output_issue_str(
     return "\n".join([bit for bit in bits])
 
 
+def _aggregate_issues_by_file(issues, is_baseline):
+    """Aggregate issues by filename.
+    
+    :param issues: List of issues or OrderedDict (baseline mode)
+    :param is_baseline: Boolean indicating if this is baseline mode
+    :return: Dictionary mapping filename to list of (issue, candidates) tuples
+    """
+    aggregated = {}
+    
+    if is_baseline:
+        for issue, candidates in issues.items():
+            fname = issue.fname
+            if fname not in aggregated:
+                aggregated[fname] = []
+            aggregated[fname].append((issue, candidates))
+    else:
+        for issue in issues:
+            fname = issue.fname
+            if fname not in aggregated:
+                aggregated[fname] = []
+            aggregated[fname].append((issue, None))
+    
+    return aggregated
+
+
 def get_results(manager, sev_level, conf_level, lines):
     bits = []
     issues = manager.get_issue_list(sev_level, conf_level)
@@ -124,26 +149,44 @@ def get_results(manager, sev_level, conf_level, lines):
     if not len(issues):
         return "\tNo issues identified."
 
-    for issue in issues:
-        # if not a baseline or only one candidate we know the issue
-        if not baseline or len(issues[issue]) == 1:
-            bits.append(_output_issue_str(issue, "", lines=lines))
+    aggregated = _aggregate_issues_by_file(issues, baseline)
+    file_count = len(aggregated)
 
-        # otherwise show the finding and the candidates
-        else:
-            bits.append(
-                _output_issue_str(
-                    issue, "", show_lineno=False, show_code=False
-                )
-            )
+    for fname in sorted(aggregated.keys()):
+        file_issues = aggregated[fname]
+        issue_count = len(file_issues)
+        
+        bits.append(f"File: {fname} ({issue_count} issue{'s' if issue_count != 1 else ''})")
+        bits.append("=" * 60)
 
-            bits.append("\n-- Candidate Issues --")
-            for candidate in issues[issue]:
+        for issue, candidates in file_issues:
+            if not baseline or candidates is None or len(candidates) == 1:
+                bits.append(_output_issue_str(issue, "", lines=lines))
+            else:
                 bits.append(
-                    _output_issue_str(candidate, candidate_indent, lines=lines)
+                    _output_issue_str(
+                        issue, "", show_lineno=False, show_code=False
+                    )
                 )
-                bits.append("\n")
-        bits.append("-" * 50)
+
+                bits.append("\n-- Candidate Issues --")
+                for candidate in candidates:
+                    bits.append(
+                        _output_issue_str(candidate, candidate_indent, lines=lines)
+                    )
+                    bits.append("\n")
+            bits.append("-" * 50)
+        
+        if fname != sorted(aggregated.keys())[-1]:
+            bits.append("\n")
+
+    if file_count > 1:
+        total_issues = sum(len(v) for v in aggregated.values())
+        bits.append(
+            f"\nSummary: {file_count} file{'s' if file_count != 1 else ''} "
+            f"with {total_issues} issue{'s' if total_issues != 1 else ''}"
+        )
+
     return "\n".join([bit for bit in bits])
 
 
